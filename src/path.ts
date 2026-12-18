@@ -35,40 +35,49 @@ const GATES: Vec2[][] = [
   ],
 ];
 
-function catmullRom(points: Vec2[], perSeg: number): Vec2[] {
-  const pts: Vec2[] = [];
-  const n = points.length;
-  for (let i = 0; i < n - 1; i++) {
-    const p0 = points[Math.max(0, i - 1)]!;
-    const p1 = points[i]!;
-    const p2 = points[i + 1]!;
-    const p3 = points[Math.min(n - 1, i + 2)]!;
-    for (let j = 0; j < perSeg; j++) {
-      const t = j / perSeg;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const x =
-        0.5 *
-        (2 * p1.x +
-          (-p0.x + p2.x) * t +
-          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
-          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
-      const y =
-        0.5 *
-        (2 * p1.y +
-          (-p0.y + p2.y) * t +
-          (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
-          (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
-      pts.push({ x, y });
+/** Straight runs with rounded corners (quadratic fillets): no Catmull-Rom bulge. */
+function roundedPolyline(points: Vec2[], radius: number): Vec2[] {
+  const sub = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
+  const norm = (v: Vec2): Vec2 => {
+    const l = Math.hypot(v.x, v.y) || 1;
+    return { x: v.x / l, y: v.y / l };
+  };
+  const pts: Vec2[] = [points[0]!];
+  const pushTo = (target: Vec2): void => {
+    const last = pts[pts.length - 1]!;
+    const d = Math.hypot(target.x - last.x, target.y - last.y);
+    const steps = Math.max(1, Math.ceil(d / 6));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      pts.push({ x: last.x + (target.x - last.x) * t, y: last.y + (target.y - last.y) * t });
+    }
+  };
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1]!;
+    const cur = points[i]!;
+    const next = points[i + 1]!;
+    const inDir = norm(sub(cur, prev));
+    const outDir = norm(sub(next, cur));
+    const a = { x: cur.x - inDir.x * radius, y: cur.y - inDir.y * radius };
+    const b = { x: cur.x + outDir.x * radius, y: cur.y + outDir.y * radius };
+    pushTo(a);
+    // Quadratic bezier a -> cur -> b, sampled.
+    for (let j = 1; j <= 10; j++) {
+      const t = j / 10;
+      const mt = 1 - t;
+      pts.push({
+        x: mt * mt * a.x + 2 * mt * t * cur.x + t * t * b.x,
+        y: mt * mt * a.y + 2 * mt * t * cur.y + t * t * b.y,
+      });
     }
   }
-  pts.push(points[n - 1]!);
+  pushTo(points[points.length - 1]!);
   return pts;
 }
 
-/** Build one path: smooth, resample to ~3 px, accumulate arc length. */
+/** Build one path: filleted corners, resampled to ~3 px, arc length accumulated. */
 function buildPath(waypoints: Vec2[]): PathData {
-  const smooth = catmullRom(waypoints, 24);
+  const smooth = roundedPolyline(waypoints, 48);
   const STEP = 3;
   const pts: Vec2[] = [smooth[0]!];
   // Distance from the current vertex to the next emission point.

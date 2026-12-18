@@ -9,12 +9,15 @@ import { drawFrame, fitView, toWorld, type View } from './render';
 import { Game } from './state';
 import { SOUTH_GATE_WAVE } from './waves';
 import { buildUi } from './ui';
+import { attachAudio, makeAudio } from './audio';
 import type { GnomeKind, TowerKind } from './types';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
 
 const game = new Game();
+const bus = makeAudio();
+attachAudio(game, bus);
 
 const canvas = document.createElement('canvas');
 canvas.id = 'board';
@@ -66,10 +69,14 @@ let garden = renderGarden(false);
 let southOpen = false;
 
 const ui = buildUi(game, {
-  onStart: () => game.start(),
+  onStart: () => {
+    bus.resume();
+    game.start();
+  },
   onRetry: () => {
     southOpen = false;
     garden = renderGarden(false);
+    bus.resume();
     game.start();
   },
   onRush: () => game.rush(),
@@ -78,6 +85,10 @@ const ui = buildUi(game, {
   },
   onSpeed: () => {
     game.speed = game.speed === 1 ? 2 : 1;
+  },
+  onMute: () => {
+    bus.setMuted(!bus.muted());
+    ui.setMuteIcon(bus.muted());
   },
   onArm: (kind) => {
     game.arm(game.armed === kind ? null : kind);
@@ -94,9 +105,11 @@ game.on((ev) => ui.handleEvent(ev));
 // The HUD exists now; re-measure the view against it.
 new ResizeObserver(resize).observe(document.querySelector<HTMLElement>('#hud')!);
 resize();
+ui.setMuteIcon(bus.muted());
 
 // Taps: place armed towers, select towers, inspect gnomes, poke the fountain.
 canvas.addEventListener('pointerdown', (e) => {
+  bus.resume();
   if (game.phase !== 'playing') return;
   const rect = canvas.getBoundingClientRect();
   const w = toWorld(view, e.clientX - rect.left, e.clientY - rect.top);
@@ -179,6 +192,7 @@ function frame(now: number): void {
       southOpen = true;
       garden = renderGarden(true);
     }
+    bus.tick(dt, game.phase === 'playing' && !game.paused);
     drawFrame(ctx, cw, ch, game, view, garden, now / 1000);
     ui.update(game);
   } catch (err) {
@@ -193,6 +207,7 @@ requestAnimationFrame(frame);
 // Debug handle for headless verification.
 (window as unknown as Record<string, unknown>).garden = {
   game,
+  audio: bus,
   start: () => game.start(),
   addDew: (n: number) => {
     game.dew += n;

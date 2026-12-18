@@ -13,6 +13,7 @@ export interface UiCallbacks {
   onRush(): void;
   onPause(): void;
   onSpeed(): void;
+  onMute(): void;
   onArm(kind: TowerKind): void;
   onUpgrade(): void;
   onSell(): void;
@@ -25,6 +26,7 @@ export interface Ui {
   update(game: Game): void;
   showInspector(gnome: Gnome, sx: number, sy: number): void;
   hideInspector(): void;
+  setMuteIcon(m: boolean): void;
 }
 
 const CHIP_COLOR: Record<GnomeKind, string> = {
@@ -67,9 +69,11 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
         <button class="btn rush hidden" id="rush" type="button"></button>
         <button class="btn" id="pause" type="button" title="Pause (acts allowed while paused)">⏸</button>
         <button class="btn" id="speed" type="button" title="Game speed">1×</button>
+        <button class="btn" id="mute" type="button" title="Sound on/off">🔊</button>
       </div>
     </header>
     <div class="toasts" id="toasts"></div>
+    <div class="banner" id="banner"></div>
     <div class="dock hidden" id="dock">
       <div class="cards" id="cards"></div>
       <div class="tpanel hidden" id="tpanel">
@@ -123,6 +127,16 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
   const pauseBtn = root.querySelector<HTMLButtonElement>('#pause')!;
   const speedBtn = root.querySelector<HTMLButtonElement>('#speed')!;
   const toastsEl = root.querySelector<HTMLElement>('#toasts')!;
+  const bannerEl = root.querySelector<HTMLElement>('#banner')!;
+  let bannerTimer = 0;
+  function showBanner(text: string): void {
+    bannerEl.textContent = text;
+    bannerEl.classList.remove('show');
+    void bannerEl.offsetWidth;
+    bannerEl.classList.add('show');
+    window.clearTimeout(bannerTimer);
+    bannerTimer = window.setTimeout(() => bannerEl.classList.remove('show'), 1900);
+  }
   const overlayEl = root.querySelector<HTMLElement>('#overlay')!;
   const titleCard = root.querySelector<HTMLElement>('#titleCard')!;
   const overCard = root.querySelector<HTMLElement>('#overCard')!;
@@ -142,6 +156,8 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
   const tpTarget = root.querySelector<HTMLButtonElement>('#tpTarget')!;
   const tpClose = root.querySelector<HTMLButtonElement>('#tpClose')!;
   const inspectorEl = root.querySelector<HTMLElement>('#inspector')!;
+  const muteBtn = root.querySelector<HTMLButtonElement>('#mute')!;
+  muteBtn.addEventListener('click', cb.onMute);
 
   // Tower cards with hand-drawn icons.
   const cardEls = new Map<TowerKind, HTMLButtonElement>();
@@ -223,6 +239,8 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
   function handleEvent(ev: GameEvent): void {
     if (ev.type === 'toast') toast(ev.text, ev.tone);
     if (ev.type === 'splash') splashPulse = 0.6;
+    if (ev.type === 'wave') showBanner(`WAVE ${ev.n}`);
+    if (ev.type === 'milestone') showBanner('FIRST MINUTE HELD');
   }
 
   function update(g: Game): void {
@@ -403,5 +421,9 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
     inspectorEl.style.top = `${y}px`;
   }
 
-  return { handleEvent, update, showInspector, hideInspector };
+  function setMuteIcon(m: boolean): void {
+    muteBtn.textContent = m ? '🔇' : '🔊';
+  }
+
+  return { handleEvent, update, showInspector, hideInspector, setMuteIcon };
 }

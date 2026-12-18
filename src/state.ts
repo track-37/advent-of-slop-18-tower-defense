@@ -29,7 +29,9 @@ export type GameEvent =
   | { type: 'milestone' }
   | { type: 'over' }
   | { type: 'splash'; water: number }
-  | { type: 'shatter'; kind: GnomeKind };
+  | { type: 'shatter'; kind: GnomeKind }
+  | { type: 'fire'; kind: 'frog' | 'sprinkler' | 'statue' }
+  | { type: 'rustle' };
 
 export interface BestRun {
   time: number;
@@ -198,6 +200,7 @@ export class Game {
       angle: p.angle,
       flip: Math.cos(p.angle) < 0 ? -1 : 1,
       wob: r() * Math.PI * 2,
+      flash: 0,
       seed: Math.floor(r() * 1e9),
       dead: false,
       splashing: 0,
@@ -208,6 +211,7 @@ export class Game {
   hurt(g: Gnome, dmg: number, src = 0): void {
     if (g.dead || g.splashing > 0) return;
     g.hp -= dmg;
+    g.flash = 0.1;
     if (g.hp > 0) return;
     g.dead = true;
     this.shatters++;
@@ -244,6 +248,7 @@ export class Game {
           angle: p.angle,
           flip: Math.cos(p.angle) < 0 ? -1 : 1,
           wob: rr() * Math.PI * 2,
+          flash: 0,
           seed: Math.floor(rr() * 1e9),
           dead: false,
           splashing: 0,
@@ -382,7 +387,7 @@ export class Game {
       }
       if (this.pending.length === 0) this.waveState = 'clearing';
       if (this.waveState === 'clearing' && this.gnomes.length === 0 && this.phase === 'playing') {
-        const bonus = 20 + this.wave * 5;
+        const bonus = 24 + this.wave * 6;
         this.dew += bonus;
         this.waveState = 'lull';
         this.nextIn = LULL;
@@ -398,6 +403,7 @@ export class Game {
         continue;
       }
       if (g.dead) continue;
+      if (g.flash > 0) g.flash -= dt;
       const def = GNOMES[g.kind];
       if (g.slowT > 0) {
         g.slowT -= dt;
@@ -515,13 +521,20 @@ export class Game {
       t.t += dt;
       const st = towerStats(t.kind, t.level);
       if (t.kind === 'vine') {
+        t.rustleT -= dt;
+        let touched = false;
         for (const g of this.gnomes) {
           if (g.dead || g.splashing > 0) continue;
           if (Math.hypot(g.x - t.x, g.y - t.y) <= st.range) {
             if (st.slow < g.slow) g.slow = st.slow;
             g.slowT = Math.max(g.slowT, 0.3);
             this.hurt(g, st.dot * dt, t.id);
+            touched = true;
           }
+        }
+        if (touched && t.rustleT <= 0) {
+          t.rustleT = 0.6;
+          this.emit({ type: 'rustle' });
         }
         continue;
       }
@@ -535,6 +548,7 @@ export class Game {
       if (st.pierce) {
         const ex = t.x + Math.cos(t.aim) * st.range;
         const ey = oy + Math.sin(t.aim) * st.range;
+        this.emit({ type: 'fire', kind: 'statue' });
         for (const g of this.gnomes) {
           if (g.dead || g.splashing > 0) continue;
           if (segDist(t.x, oy, ex, ey, g.x, g.y - 8) < 12) {
@@ -564,6 +578,7 @@ export class Game {
           color: '#dff3ff',
         });
       } else {
+        this.emit({ type: 'fire', kind: t.kind === 'frog' ? 'frog' : 'sprinkler' });
         this.shots.push({
           kind: t.kind === 'frog' ? 'tongue' : 'drop',
           x: t.x,
@@ -618,6 +633,7 @@ export class Game {
       t: 0,
       target: 'first',
       invested: def.cost,
+      rustleT: 0,
     });
     this.fx.push({
       kind: 'poof',
@@ -648,6 +664,7 @@ export class Game {
       t: 0,
       target: 'first',
       invested: TOWERS[kind].cost,
+      rustleT: 0,
     });
   }
 

@@ -324,6 +324,49 @@ body {
   margin-top: 12px;
 }
 
+/* ---- Wave banner ----------------------------------------------------------- */
+
+.banner {
+  position: absolute;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(30px, 6vw, 52px);
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #f7f2de;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 7;
+  white-space: nowrap;
+}
+
+.banner.show {
+  animation: bannerIn 1.9s ease forwards;
+}
+
+@keyframes bannerIn {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.7);
+  }
+  12% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.06);
+  }
+  22% {
+    transform: translateX(-50%) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scale(1);
+  }
+}
+
 /* ---- Dock: tower cards + selected-tower panel ------------------------------ */
 
 .dock {

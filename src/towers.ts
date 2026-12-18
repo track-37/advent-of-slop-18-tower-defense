@@ -28,7 +28,7 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
     name: 'Frog',
     cost: 70,
     range: 115,
-    dmg: 7,
+    dmg: 8,
     rate: 2.2,
     splash: 0,
     slow: 1,

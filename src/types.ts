@@ -49,6 +49,8 @@ export interface Gnome {
   flip: number;
   /** walk-cycle phase */
   wob: number;
+  /** white hit-flash timer */
+  flash: number;
   /** per-gnome deterministic seed for crack patterns etc. */
   seed: number;
   dead: boolean;
@@ -75,6 +77,8 @@ export interface Tower {
   target: TargetMode;
   /** dew invested (base + upgrades), for the sell refund */
   invested: number;
+  /** rustle sound throttle for vine auras */
+  rustleT: number;
 }
 
 /** Transient visual effect. */

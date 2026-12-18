@@ -202,6 +202,14 @@ function drawGnome(ctx: CanvasRenderingContext2D, g: Gnome, time: number): void 
     ctx.fillStyle = '#d9b44a';
     ctx.fillRect(-r * 0.66, -r * 1.98, r * 1.32, r * 0.16);
   }
+  // Hit flash.
+  if (g.flash > 0) {
+    ctx.globalAlpha = Math.min(1, g.flash * 8) * 0.75;
+    ctx.fillStyle = '#ffffff';
+    ell(ctx, 0, -r * 0.95, r * 0.92, r * 1.04);
+    ctx.fill();
+    ctx.globalAlpha = alpha;
+  }
 
   ctx.restore();
 
