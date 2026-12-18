@@ -31,25 +31,9 @@ let view: View = fitView(1, 1);
 let cw = 1;
 let ch = 1;
 
-/** Landscape centres the board; portrait anchors it under the HUD and reserves the dock strip. */
+/** The canvas box is whatever the layout gives us; fit the world inside it. */
 function computeView(): void {
-  const rootStyle = document.documentElement.style;
-  if (ch <= cw) {
-    view = fitView(cw, ch);
-    rootStyle.setProperty('--board-bottom', `${ch}px`);
-    rootStyle.setProperty('--dock-top', `${Math.max(0, ch - 118)}px`);
-    return;
-  }
-  const hudEl = document.querySelector<HTMLElement>('#hud');
-  const hudH = hudEl === null ? 0 : hudEl.offsetHeight;
-  const top = 32 + hudH + 8;
-  const scale = Math.min(cw / WORLD_W, (ch - top - 8) / WORLD_H);
-  const ox = (cw - WORLD_W * scale) / 2;
-  const oy = top;
-  view = { scale, ox, oy };
-  // The dock hangs off the board's bottom edge in portrait.
-  rootStyle.setProperty('--board-bottom', `${oy + WORLD_H * scale}px`);
-  rootStyle.setProperty('--dock-top', `${oy + WORLD_H * scale + 8}px`);
+  view = fitView(cw, ch);
 }
 
 function resize(): void {
@@ -102,8 +86,11 @@ const ui = buildUi(game, {
 
 game.on((ev) => ui.handleEvent(ev));
 
-// The HUD exists now; re-measure the view against it.
-new ResizeObserver(resize).observe(document.querySelector<HTMLElement>('#hud')!);
+// Portrait stacks hud / board / dock in flow order; the canvas was appended
+// first, so move the HUD in front of it.
+const hudForOrder = document.querySelector<HTMLElement>('#hud');
+if (hudForOrder !== null) app.insertBefore(hudForOrder, canvas);
+
 resize();
 ui.setMuteIcon(bus.muted());
 

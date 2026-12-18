@@ -74,6 +74,7 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
     </header>
     <div class="toasts" id="toasts"></div>
     <div class="banner" id="banner"></div>
+    <button class="hint" id="hint" type="button">↻ Rotate for a bigger garden</button>
     <div class="dock hidden" id="dock">
       <div class="cards" id="cards"></div>
       <div class="tpanel hidden" id="tpanel">
@@ -339,23 +340,36 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
     }
   }
 
-  // Toasts sit just below the HUD (landscape) or below the board (portrait).
+  // Toasts sit below the HUD in landscape; above the dock in the portrait flow.
   const placeToasts = (): void => {
-    const portrait = window.innerHeight > window.innerWidth;
-    let top: number;
+    const portrait =
+      window.matchMedia('(orientation: portrait)').matches && window.innerWidth <= 900;
     if (portrait) {
-      const bb = parseFloat(
-        getComputedStyle(document.documentElement).getPropertyValue('--board-bottom'),
-      );
-      top = (Number.isFinite(bb) && bb > 0 ? bb : 32 + hud.offsetHeight) + 10;
-    } else {
-      top = 32 + hud.offsetHeight + 8;
+      toastsEl.style.top = '';
+      return;
     }
-    toastsEl.style.top = `${top}px`;
+    toastsEl.style.top = `${32 + hud.offsetHeight + 8}px`;
   };
   new ResizeObserver(placeToasts).observe(hud);
   window.addEventListener('resize', placeToasts);
   placeToasts();
+
+  // Rotate hint, dismissible for good.
+  const hintEl = root.querySelector<HTMLButtonElement>('#hint')!;
+  const HINT_KEY = 'gardenstand.rotatehint.v1';
+  try {
+    if (localStorage.getItem(HINT_KEY) === '1') hintEl.classList.add('off');
+  } catch {
+    /* ignore */
+  }
+  hintEl.addEventListener('click', () => {
+    hintEl.classList.add('off');
+    try {
+      localStorage.setItem(HINT_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  });
 
   function showInspector(gnome: Gnome, sx: number, sy: number): void {
     inspectedId = gnome.id;

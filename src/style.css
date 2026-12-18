@@ -371,7 +371,7 @@ body {
 
 .dock {
   position: absolute;
-  top: var(--dock-top, calc(100% - 118px));
+  bottom: calc(10px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -565,5 +565,69 @@ body {
 
   .tp-stats {
     max-width: 130px;
+  }
+}
+
+/* ---- Portrait: flow layout (hud / board / dock stacked) -------------------- */
+
+.hint {
+  display: none;
+  position: absolute;
+  bottom: calc(118px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  background: rgba(22, 32, 12, 0.9);
+  border: 1px solid rgba(240, 234, 214, 0.18);
+  border-radius: 999px;
+  color: #f0ead6;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.hint.off {
+  display: none !important;
+}
+
+@media (orientation: portrait) and (max-width: 900px) {
+  #app {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hud {
+    position: static;
+    flex: none;
+    padding-top: calc(36px + env(safe-area-inset-top));
+  }
+
+  #board {
+    position: static;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .dock {
+    position: static;
+    transform: none;
+    flex: none;
+    left: auto;
+    margin: 6px auto calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .toasts {
+    top: auto;
+    bottom: calc(168px + env(safe-area-inset-bottom));
+  }
+
+  .hint {
+    display: block;
+  }
+
+  .hint.off {
+    display: none !important;
   }
 }

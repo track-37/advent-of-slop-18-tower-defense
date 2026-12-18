@@ -1,32 +1,46 @@
-# My Advent of AI Slop entry
+# Garden Stand — tower defense
 
-A template for [Advent of AI Slop](https://advent-of-slop.quesma.com): one small web page a day, 1 to 24 December
-2026, built with any AI tool and published on your own GitHub Pages. One copy of this template per day.
+Made for [Advent of AI Slop](https://advent-of-slop.quesma.com) day 18, "Tower defense"
+("Create a game whose goal is to survive for a minute").
 
-1. **Use this template** (the green button above) to make your own copy. Owner: you. Visibility: public. Name: the
-   one shown behind the day's door, such as `advent-of-slop-01-living-fishtank`.
-2. Switch on publishing, as below.
-3. Tell your coding agent what you want to build, and give it the instructions shown next to the day's idea.
+Evil porcelain gnomes are marching across the lawn to play in your fountain. You hold the
+garden with frogs, vines, sprinklers and a marble statue. The first minute is the milestone;
+the run is endless survival — it ends when the fountain runs dry.
 
-## Publishing
+## Playing it
 
-Every push to `main` publishes the page at `https://<you>.github.io/<repository>/`. GitHub needs it switched on
-once per repository:
+- Place defenders on the grass beside the path: tap a card (or keys `1`–`4`), then tap the
+  lawn. The ghost shows the range ring and whether the spot is legal.
+- Tap a placed defender to upgrade it (3 levels), sell it (70% back), or cycle its target
+  priority (first / last / closest / strongest / weakest).
+- Gnomes that reach the fountain splash in and drink its water. Dry fountain = defeat.
+  Shattered gnomes pay dew; every held wave pays a bonus.
+- "Send wave" calls the next wave early for bonus dew. Pause anytime — you can build while
+  paused. `F` toggles 2× speed, `P` pause, `N` send, `Esc` cancel.
+- Tap a gnome for its exact hp, speed and slow state. The south gate opens at wave 7,
+  telegraphed one wave ahead.
 
-- **Settings > Pages > Source: GitHub Actions**
-- or, with the GitHub CLI: `gh api -X POST "repos/{owner}/{repo}/pages" -f build_type=workflow`
+## Sources
 
-If a "Publish" run failed before that, open it in the **Actions** tab and press **Re-run all jobs**.
+Research that shaped the design (no data or assets are loaded from the network):
 
-## More
+- [Siege of Centauri Dev Journal: What Makes A Good Tower Defense Game?](https://www.stardock.com/games/article/495008/siege-of-centauri-dev-journal-what-makes-a-good-tower-defense-game) — Stardock (2019): creep/tower/mission variety, anti-passivity, wave telegraphs, endless survival.
+- [Optimizing Tower Defense for FOCUS and THINKING](https://www.fortressofdoors.com/optimizing-tower-defense-for-focus-and-thinking-defenders-quest/) — Lars Doucet, Defender's Quest (2014): one-screen board, total information, total time control, no lock-and-key enemies, no air units.
+- [Enemy Waves in Games](https://scholarsail.com/reference/game-design/mechanics/combat/enemy-waves) — ScholarSail: wave/lull loop, escalation rules, early-call bonuses.
+- [tower-defense playbook](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/main/skills/genres/tower-defense) — gamedev-skills: DPS-vs-HP sanity check, ~1.1–1.2× geometric HP growth, income-vs-HP curves, targeting priorities, failure modes.
+- [Tower defense game design](https://www.positech.co.uk/cliffsblog/2012/10/18/tower-defense-game-design/) — Cliffski (2012) + comments: genre assumptions worth keeping (and the babysitting trap we avoided).
+- [Garden gnome](https://en.wikipedia.org/wiki/Garden_gnome) — Wikipedia: the porcelain tradition (Gräfenroda, Thuringia) behind "porcelain gnomes that shatter".
 
-Step by step, from no GitHub account at all: [how to start](https://advent-of-slop.quesma.com/start/).
+Every pixel is procedural canvas vector art and every sound is WebAudio synthesis; the only
+external thing on the page is the template's share badge.
 
-It is Vite and TypeScript with pnpm, and a workflow that publishes every push to `main`. What you build is yours
-to choose. Details for you and your agent: [AGENTS.md](AGENTS.md).
+## How it was made
 
-```sh
-pnpm install
-pnpm dev      # http://localhost:5173/
-pnpm build
-```
+- Agent: OpenCode; model: Qwen4 35B A3B (Basalt NVFP4).
+- Tokens for the working session, as of the final push: 233,521 in / 214,475 out /
+  0 reasoning / 31,782,941 cache-read.
+- Rounds: 1 garden + paths + fountain + walkers; 2 towers/placement/upgrades/targeting;
+  3 synthesized audio, juice and a tuned difficulty curve; 4 layout polish, README, preview.
+- Balance came from headless probes with three scripted players (minimal, mediocre, good):
+  all hold the first minute; minimal dies at wave 5, mediocre at wave 10, good at wave 14.
+  Deaths come from the 1.12×/wave HP curve outgrowing a static board, not from spikes.
