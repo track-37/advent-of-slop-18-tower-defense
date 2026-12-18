@@ -11,6 +11,9 @@ export type GnomeKind = 'chip' | 'cracked' | 'painted' | 'elder';
 /** Defender (tower) kinds. */
 export type TowerKind = 'frog' | 'vine' | 'sprinkler' | 'statue';
 
+/** Per-tower target priority. */
+export type TargetMode = 'first' | 'last' | 'strongest' | 'weakest' | 'closest';
+
 export type Phase = 'title' | 'playing' | 'over';
 
 export type WaveState = 'lull' | 'spawning' | 'clearing';
@@ -68,11 +71,15 @@ export interface Tower {
   aim: number;
   /** animation phase */
   t: number;
+  /** target priority */
+  target: TargetMode;
+  /** dew invested (base + upgrades), for the sell refund */
+  invested: number;
 }
 
 /** Transient visual effect. */
 export interface Fx {
-  kind: 'shards' | 'splash' | 'ripple' | 'text' | 'poof' | 'spark';
+  kind: 'shards' | 'splash' | 'ripple' | 'text' | 'poof' | 'spark' | 'beam';
   x: number;
   y: number;
   vx: number;
@@ -98,4 +105,6 @@ export interface Shot {
   target: number;
   splash: number;
   life: number;
+  /** tower id that fired it (kill attribution) */
+  src: number;
 }

@@ -2,13 +2,14 @@
 
 import './style.css';
 import { FOUNTAIN, START_WATER, SUBSTEP, WORLD_H, WORLD_W } from './constants';
+import { GNOMES } from './gnomes';
 import { renderGarden } from './garden';
-import { PATHS } from './path';
+import { PATHS, pointAt } from './path';
 import { drawFrame, fitView, toWorld, type View } from './render';
 import { Game } from './state';
 import { SOUTH_GATE_WAVE } from './waves';
 import { buildUi } from './ui';
-import type { GnomeKind } from './types';
+import type { GnomeKind, TowerKind } from './types';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -29,9 +30,11 @@ let ch = 1;
 
 /** Landscape centres the board; portrait anchors it under the HUD and reserves the dock strip. */
 function computeView(): void {
+  const rootStyle = document.documentElement.style;
   if (ch <= cw) {
     view = fitView(cw, ch);
-    document.documentElement.style.setProperty('--board-bottom', `${ch}px`);
+    rootStyle.setProperty('--board-bottom', `${ch}px`);
+    rootStyle.setProperty('--dock-top', `${Math.max(0, ch - 118)}px`);
     return;
   }
   const hudEl = document.querySelector<HTMLElement>('#hud');
@@ -41,8 +44,9 @@ function computeView(): void {
   const ox = (cw - WORLD_W * scale) / 2;
   const oy = top;
   view = { scale, ox, oy };
-  // Round 2 hangs the dock off this line in portrait.
-  document.documentElement.style.setProperty('--board-bottom', `${oy + WORLD_H * scale}px`);
+  // The dock hangs off the board's bottom edge in portrait.
+  rootStyle.setProperty('--board-bottom', `${oy + WORLD_H * scale}px`);
+  rootStyle.setProperty('--dock-top', `${oy + WORLD_H * scale + 8}px`);
 }
 
 function resize(): void {
@@ -75,6 +79,14 @@ const ui = buildUi(game, {
   onSpeed: () => {
     game.speed = game.speed === 1 ? 2 : 1;
   },
+  onArm: (kind) => {
+    game.arm(game.armed === kind ? null : kind);
+    ui.hideInspector();
+  },
+  onUpgrade: () => game.upgradeSelected(),
+  onSell: () => game.sellSelected(),
+  onTarget: () => game.cycleTarget(),
+  onClose: () => game.select(null),
 });
 
 game.on((ev) => ui.handleEvent(ev));
@@ -83,14 +95,51 @@ game.on((ev) => ui.handleEvent(ev));
 new ResizeObserver(resize).observe(document.querySelector<HTMLElement>('#hud')!);
 resize();
 
-// Taps: the fountain tells its own story; placement lands in round 2.
+// Taps: place armed towers, select towers, inspect gnomes, poke the fountain.
 canvas.addEventListener('pointerdown', (e) => {
   if (game.phase !== 'playing') return;
   const rect = canvas.getBoundingClientRect();
   const w = toWorld(view, e.clientX - rect.left, e.clientY - rect.top);
+  if (game.armed !== null) {
+    game.place(w.x, w.y);
+    return;
+  }
+  const t = game.towers.find((tw) => Math.hypot(tw.x - w.x, tw.y - w.y) < 24);
+  if (t !== undefined) {
+    game.select(t.id);
+    ui.hideInspector();
+    return;
+  }
+  const gn = game.gnomes.find(
+    (g) =>
+      !g.dead &&
+      g.splashing <= 0 &&
+      Math.hypot(g.x - w.x, g.y - 10 - w.y) < GNOMES[g.kind].r + 10,
+  );
+  if (gn !== undefined) {
+    const sx = view.ox + gn.x * view.scale;
+    const sy = view.oy + gn.y * view.scale;
+    ui.showInspector(gn, sx, sy);
+    game.select(null);
+    return;
+  }
   if (Math.hypot(w.x - FOUNTAIN.x, w.y - FOUNTAIN.y) < FOUNTAIN.r + 12) {
     game.toast(`The fountain holds ${game.water} of ${START_WATER} splashes.`, 'info');
   }
+  game.select(null);
+  ui.hideInspector();
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (game.armed === null || game.phase !== 'playing') return;
+  const rect = canvas.getBoundingClientRect();
+  const w = toWorld(view, e.clientX - rect.left, e.clientY - rect.top);
+  game.setGhost(w.x, w.y);
+});
+
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  game.arm(null);
 });
 
 // Keyboard conveniences.
@@ -98,6 +147,14 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'p' || e.key === 'P') game.paused = !game.paused;
   if (e.key === 'f' || e.key === 'F') game.speed = game.speed === 1 ? 2 : 1;
   if (e.key === 'n' || e.key === 'N') game.rush();
+  if (e.key === 'Escape') {
+    game.arm(null);
+    game.select(null);
+    ui.hideInspector();
+  }
+  const kinds: TowerKind[] = ['frog', 'vine', 'sprinkler', 'statue'];
+  const idx = ['1', '2', '3', '4'].indexOf(e.key);
+  if (idx >= 0 && game.phase === 'playing') game.arm(kinds[idx] ?? null);
 });
 
 let last = performance.now();
@@ -145,6 +202,10 @@ requestAnimationFrame(frame);
   },
   spawn: (kind: GnomeKind, path = 0) => game.spawnNow(kind, path),
   reach: (path = 0) => PATHS[path]?.reach ?? 0,
+  pos: (path = 0, d = 0) => {
+    const p = pointAt(PATHS[path] ?? PATHS[0]!, d);
+    return { x: p.x, y: p.y };
+  },
   skipLull: () => {
     game.nextIn = 0.001;
   },

@@ -13,8 +13,15 @@ import {
 } from './constants';
 import { GNOMES } from './gnomes';
 import { PATHS, pointAt } from './path';
+import {
+  TOWERS,
+  canPlace,
+  sellValue,
+  towerStats,
+  upgradeCost,
+} from './towers';
 import { buildWave, hpScale, speedScale, waveSummary } from './waves';
-import type { Fx, Gnome, GnomeKind, Phase, Shot, SpawnEvent, Tower, WaveState } from './types';
+import type { Fx, Gnome, GnomeKind, Phase, Shot, SpawnEvent, TargetMode, Tower, TowerKind, WaveState } from './types';
 
 export type GameEvent =
   | { type: 'toast'; text: string; tone: 'info' | 'good' | 'bad' }
@@ -80,6 +87,12 @@ export class Game {
   paused = false;
   milestoneDone = false;
   best: BestRun | null = loadBest();
+  /** tower kind armed for placement, null when idle */
+  armed: TowerKind | null = null;
+  /** ghost position while placing */
+  ghost: { x: number; y: number } | null = null;
+  /** selected tower id */
+  selected: number | null = null;
   private nextId = 1;
   private listeners: ((ev: GameEvent) => void)[] = [];
   private previewWave = -1;
@@ -133,6 +146,9 @@ export class Game {
     this.speed = 1;
     this.paused = false;
     this.milestoneDone = false;
+    this.armed = null;
+    this.ghost = null;
+    this.selected = null;
     this.best = loadBest();
     this.previewWave = -1;
   }
@@ -188,8 +204,8 @@ export class Game {
     });
   }
 
-  /** Apply damage; handles death, bounty and the Elder's shard swarm. */
-  hurt(g: Gnome, dmg: number): void {
+  /** Apply damage; handles death, bounty, kill attribution and the Elder's shard swarm. */
+  hurt(g: Gnome, dmg: number, src = 0): void {
     if (g.dead || g.splashing > 0) return;
     g.hp -= dmg;
     if (g.hp > 0) return;
@@ -197,6 +213,10 @@ export class Game {
     this.shatters++;
     const def = GNOMES[g.kind];
     this.dew += def.bounty;
+    if (src > 0) {
+      const tw = this.towers.find((t) => t.id === src);
+      if (tw !== undefined) tw.kills++;
+    }
     this.emit({ type: 'shatter', kind: g.kind });
     this.addShards(g.x, g.y - 10, def.boss ? 26 : 10, g.seed);
     this.addText(g.x, g.y - 26, `+${def.bounty}`, '#eaf6ff');
@@ -439,11 +459,11 @@ export class Game {
       if (d <= step || s.life <= 0) {
         // Impact.
         if (target) {
-          this.hurt(target, s.dmg);
+          this.hurt(target, s.dmg, s.src);
           if (s.splash > 0) {
             for (const g of this.gnomes) {
               if (g === target || g.dead || g.splashing > 0) continue;
-              if (Math.hypot(g.x - s.tx, g.y - s.ty) <= s.splash) this.hurt(g, s.dmg * 0.6);
+              if (Math.hypot(g.x - s.tx, g.y - s.ty) <= s.splash) this.hurt(g, s.dmg * 0.6, s.src);
             }
           }
         }
@@ -456,8 +476,248 @@ export class Game {
     this.shots = this.shots.filter((s) => s.life > 0);
   }
 
-  /** Round 2+: targeting and firing live here. */
-  private updateTowers(_dt: number): void {
-    // Intentionally empty in round 1.
+  /** Targeting: filter to range, then pick by the tower's priority mode. */
+  private pickTarget(t: Tower, range: number): Gnome | null {
+    let best: Gnome | null = null;
+    let bestScore = -Infinity;
+    for (const g of this.gnomes) {
+      if (g.dead || g.splashing > 0) continue;
+      const d = Math.hypot(g.x - t.x, g.y - t.y);
+      if (d > range + 8) continue;
+      let score: number;
+      switch (t.target) {
+        case 'last':
+          score = -g.dist;
+          break;
+        case 'strongest':
+          score = g.hp;
+          break;
+        case 'weakest':
+          score = -g.hp;
+          break;
+        case 'closest':
+          score = -d;
+          break;
+        default:
+          score = g.dist; // 'first': furthest along the path — the leak-stopper
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = g;
+      }
+    }
+    return best;
   }
+
+  /** Towers: vine auras tick, shooters fire, statues pierce. */
+  private updateTowers(dt: number): void {
+    for (const t of this.towers) {
+      t.t += dt;
+      const st = towerStats(t.kind, t.level);
+      if (t.kind === 'vine') {
+        for (const g of this.gnomes) {
+          if (g.dead || g.splashing > 0) continue;
+          if (Math.hypot(g.x - t.x, g.y - t.y) <= st.range) {
+            if (st.slow < g.slow) g.slow = st.slow;
+            g.slowT = Math.max(g.slowT, 0.3);
+            this.hurt(g, st.dot * dt, t.id);
+          }
+        }
+        continue;
+      }
+      t.cd -= dt;
+      if (t.cd > 0) continue;
+      const target = this.pickTarget(t, st.range);
+      if (target === null) continue;
+      t.cd = 1 / st.rate;
+      const oy = t.y - (t.kind === 'statue' ? 22 : 14);
+      t.aim = Math.atan2(target.y - 8 - oy, target.x - t.x);
+      if (st.pierce) {
+        const ex = t.x + Math.cos(t.aim) * st.range;
+        const ey = oy + Math.sin(t.aim) * st.range;
+        for (const g of this.gnomes) {
+          if (g.dead || g.splashing > 0) continue;
+          if (segDist(t.x, oy, ex, ey, g.x, g.y - 8) < 12) {
+            this.hurt(g, st.dmg, t.id);
+            this.fx.push({
+              kind: 'spark',
+              x: g.x,
+              y: g.y - 8,
+              vx: 0,
+              vy: 0,
+              life: 0.25,
+              maxLife: 0.25,
+              size: 7,
+              color: '#eaf6ff',
+            });
+          }
+        }
+        this.fx.push({
+          kind: 'beam',
+          x: t.x,
+          y: oy,
+          vx: ex,
+          vy: ey,
+          life: 0.16,
+          maxLife: 0.16,
+          size: 3,
+          color: '#dff3ff',
+        });
+      } else {
+        this.shots.push({
+          kind: t.kind === 'frog' ? 'tongue' : 'drop',
+          x: t.x,
+          y: oy,
+          tx: target.x,
+          ty: target.y - 8,
+          speed: t.kind === 'frog' ? 460 : 280,
+          dmg: st.dmg,
+          target: target.id,
+          splash: st.splash,
+          life: 1.4,
+          src: t.id,
+        });
+      }
+    }
+  }
+
+  // ---- placement ---------------------------------------------------------
+
+  arm(kind: TowerKind | null): void {
+    this.armed = kind;
+    if (kind !== null) this.selected = null;
+    if (kind === null) this.ghost = null;
+  }
+
+  setGhost(x: number | null, y = 0): void {
+    this.ghost = x === null ? null : { x, y };
+  }
+
+  place(x: number, y: number): boolean {
+    if (this.armed === null) return false;
+    const kind = this.armed;
+    const def = TOWERS[kind];
+    if (this.dew < def.cost) {
+      this.toast('Not enough dew for that.', 'bad');
+      return false;
+    }
+    if (!canPlace(x, y, this.towers)) {
+      this.toast('Not there — keep the path and the fountain clear.', 'bad');
+      return false;
+    }
+    this.dew -= def.cost;
+    this.towers.push({
+      id: this.nextId++,
+      kind,
+      x,
+      y,
+      level: 1,
+      cd: 0,
+      kills: 0,
+      aim: -Math.PI / 2,
+      t: 0,
+      target: 'first',
+      invested: def.cost,
+    });
+    this.fx.push({
+      kind: 'poof',
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      life: 0.35,
+      maxLife: 0.35,
+      size: 14,
+      color: 'rgba(255,255,255,0.6)',
+    });
+    this.arm(null);
+    return true;
+  }
+
+  /** Debug/balance helper: place ignoring dew. */
+  forcePlace(kind: TowerKind, x: number, y: number): void {
+    this.towers.push({
+      id: this.nextId++,
+      kind,
+      x,
+      y,
+      level: 1,
+      cd: 0,
+      kills: 0,
+      aim: -Math.PI / 2,
+      t: 0,
+      target: 'first',
+      invested: TOWERS[kind].cost,
+    });
+  }
+
+  select(id: number | null): void {
+    this.selected = id;
+    if (id !== null) this.arm(null);
+  }
+
+  upgradeSelected(): void {
+    const t = this.towers.find((tw) => tw.id === this.selected);
+    if (t === undefined || t.level >= 3) return;
+    const cost = upgradeCost(t.kind, t.level);
+    if (this.dew < cost) {
+      this.toast('Not enough dew to upgrade.', 'bad');
+      return;
+    }
+    this.dew -= cost;
+    t.invested += cost;
+    t.level++;
+    this.addText(t.x, t.y - 26, `level ${t.level}`, '#ffe9a8');
+    this.fx.push({
+      kind: 'poof',
+      x: t.x,
+      y: t.y - 10,
+      vx: 0,
+      vy: 0,
+      life: 0.35,
+      maxLife: 0.35,
+      size: 12,
+      color: 'rgba(255,233,168,0.7)',
+    });
+  }
+
+  sellSelected(): void {
+    const i = this.towers.findIndex((tw) => tw.id === this.selected);
+    if (i < 0) return;
+    const t = this.towers[i]!;
+    const v = sellValue(t);
+    this.dew += v;
+    this.towers.splice(i, 1);
+    this.selected = null;
+    this.addText(t.x, t.y - 20, `+${v}`, '#eaf6ff');
+    this.fx.push({
+      kind: 'poof',
+      x: t.x,
+      y: t.y - 8,
+      vx: 0,
+      vy: 0,
+      life: 0.3,
+      maxLife: 0.3,
+      size: 12,
+      color: 'rgba(255,255,255,0.55)',
+    });
+  }
+
+  cycleTarget(): void {
+    const t = this.towers.find((tw) => tw.id === this.selected);
+    if (t === undefined) return;
+    const order: TargetMode[] = ['first', 'last', 'closest', 'strongest', 'weakest'];
+    const i = order.indexOf(t.target);
+    t.target = order[(i + 1) % order.length]!;
+  }
+}
+
+/** Point-segment distance, for the statue's piercing line. */
+function segDist(ax: number, ay: number, bx: number, by: number, px: number, py: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
 }

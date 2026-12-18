@@ -2,8 +2,10 @@
 
 import { RUSH_RATE, START_WATER } from './constants';
 import { GNOMES } from './gnomes';
+import { drawTowerArt } from './render';
+import { TOWERS, TOWER_ORDER, sellValue, towerStats, upgradeCost } from './towers';
 import type { Game, GameEvent } from './state';
-import type { GnomeKind } from './types';
+import type { Gnome, GnomeKind, TowerKind } from './types';
 
 export interface UiCallbacks {
   onStart(): void;
@@ -11,11 +13,18 @@ export interface UiCallbacks {
   onRush(): void;
   onPause(): void;
   onSpeed(): void;
+  onArm(kind: TowerKind): void;
+  onUpgrade(): void;
+  onSell(): void;
+  onTarget(): void;
+  onClose(): void;
 }
 
 export interface Ui {
   handleEvent(ev: GameEvent): void;
   update(game: Game): void;
+  showInspector(gnome: Gnome, sx: number, sy: number): void;
+  hideInspector(): void;
 }
 
 const CHIP_COLOR: Record<GnomeKind, string> = {
@@ -61,6 +70,20 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
       </div>
     </header>
     <div class="toasts" id="toasts"></div>
+    <div class="dock hidden" id="dock">
+      <div class="cards" id="cards"></div>
+      <div class="tpanel hidden" id="tpanel">
+        <div class="tp-head"><b id="tpName"></b><span class="pips" id="tpPips"></span></div>
+        <div class="tp-stats" id="tpStats"></div>
+        <div class="tp-btns">
+          <button class="btn" id="tpUp" type="button"></button>
+          <button class="btn" id="tpSell" type="button"></button>
+          <button class="btn" id="tpTarget" type="button"></button>
+          <button class="btn x" id="tpClose" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+    </div>
+    <div class="inspector hidden" id="inspector"></div>
     <div class="overlay" id="overlay">
       <div class="card" id="titleCard">
         <h1>Garden Stand</h1>
@@ -108,6 +131,56 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
   const bestLine = root.querySelector<HTMLElement>('#bestLine')!;
   const startBtn = root.querySelector<HTMLButtonElement>('#start')!;
   const retryBtn = root.querySelector<HTMLButtonElement>('#retry')!;
+  const dockEl = root.querySelector<HTMLElement>('#dock')!;
+  const cardsEl = root.querySelector<HTMLElement>('#cards')!;
+  const tpanelEl = root.querySelector<HTMLElement>('#tpanel')!;
+  const tpName = root.querySelector<HTMLElement>('#tpName')!;
+  const tpPips = root.querySelector<HTMLElement>('#tpPips')!;
+  const tpStats = root.querySelector<HTMLElement>('#tpStats')!;
+  const tpUp = root.querySelector<HTMLButtonElement>('#tpUp')!;
+  const tpSell = root.querySelector<HTMLButtonElement>('#tpSell')!;
+  const tpTarget = root.querySelector<HTMLButtonElement>('#tpTarget')!;
+  const tpClose = root.querySelector<HTMLButtonElement>('#tpClose')!;
+  const inspectorEl = root.querySelector<HTMLElement>('#inspector')!;
+
+  // Tower cards with hand-drawn icons.
+  const cardEls = new Map<TowerKind, HTMLButtonElement>();
+  for (const kind of TOWER_ORDER) {
+    const def = TOWERS[kind];
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'card-t';
+    const icon = document.createElement('canvas');
+    icon.width = 48;
+    icon.height = 48;
+    const ictx = icon.getContext('2d');
+    if (ictx !== null) {
+      ictx.translate(24, 38);
+      ictx.scale(1.15, 1.15);
+      drawTowerArt(ictx, kind, 1, 0.6, -Math.PI / 2);
+    }
+    const name = document.createElement('span');
+    name.className = 'cname';
+    name.textContent = def.name;
+    const cost = document.createElement('span');
+    cost.className = 'ccost';
+    cost.textContent = String(def.cost);
+    card.append(icon, name, cost);
+    card.title = def.blurb;
+    card.addEventListener('click', () => cb.onArm(kind));
+    cardsEl.appendChild(card);
+    cardEls.set(kind, card);
+  }
+  tpUp.addEventListener('click', cb.onUpgrade);
+  tpSell.addEventListener('click', cb.onSell);
+  tpTarget.addEventListener('click', cb.onTarget);
+  tpClose.addEventListener('click', cb.onClose);
+
+  // Inspector follows a tapped gnome until it shatters or times out.
+  let inspectedId = -1;
+  let inspectedUntil = 0;
+  let inspectedX = 0;
+  let inspectedY = 0;
 
   // Water drops.
   const dropEls: HTMLElement[] = [];
@@ -221,6 +294,9 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
     speedBtn.textContent = `${g.speed}×`;
     speedBtn.classList.toggle('fast', g.speed === 2);
 
+    updateDock(g);
+    updateInspector(g);
+
     // Overlays.
     if (g.phase !== lastPhase) {
       lastPhase = g.phase;
@@ -263,5 +339,69 @@ export function buildUi(game: Game, cb: UiCallbacks): Ui {
   window.addEventListener('resize', placeToasts);
   placeToasts();
 
-  return { handleEvent, update };
+  function showInspector(gnome: Gnome, sx: number, sy: number): void {
+    inspectedId = gnome.id;
+    inspectedUntil = performance.now() + 6000;
+    inspectedX = sx;
+    inspectedY = sy;
+    inspectorEl.classList.remove('hidden');
+  }
+
+  function hideInspector(): void {
+    inspectedId = -1;
+    inspectorEl.classList.add('hidden');
+  }
+
+  function updateDock(g: Game): void {
+    const playing = g.phase === 'playing';
+    dockEl.classList.toggle('hidden', !playing);
+    if (!playing) return;
+    for (const [kind, card] of cardEls) {
+      card.classList.toggle('armed', g.armed === kind);
+      card.classList.toggle('poor', g.dew < TOWERS[kind].cost);
+    }
+    const t = g.selected === null ? undefined : g.towers.find((tw) => tw.id === g.selected);
+    tpanelEl.classList.toggle('hidden', t === undefined);
+    if (t === undefined) return;
+    const def = TOWERS[t.kind];
+    const st = towerStats(t.kind, t.level);
+    tpName.textContent = def.name;
+    tpPips.textContent = '●'.repeat(t.level) + '○'.repeat(3 - t.level);
+    const role =
+      t.kind === 'vine'
+        ? `slows to ${Math.round(st.slow * 100)}% · ${st.dot.toFixed(0)} hp/s · range ${st.range.toFixed(0)}`
+        : `${st.dps.toFixed(1)} dps · range ${st.range.toFixed(0)} · ${t.kills} shattered`;
+    tpStats.textContent = role;
+    const up = upgradeCost(t.kind, t.level);
+    tpUp.textContent = t.level >= 3 ? 'Max level' : `Upgrade ${up}`;
+    tpUp.disabled = t.level >= 3;
+    tpSell.textContent = `Sell +${sellValue(t)}`;
+    tpTarget.textContent = `Target: ${t.target}`;
+  }
+
+  function updateInspector(g: Game): void {
+    if (inspectedId < 0) return;
+    const gn = g.gnomes.find((x) => x.id === inspectedId && !x.dead && x.splashing <= 0);
+    if (gn === undefined || performance.now() > inspectedUntil) {
+      hideInspector();
+      return;
+    }
+    const def = GNOMES[gn.kind];
+    const slow = gn.slow < 1 ? ` · slowed to ${Math.round(gn.slow * 100)}%` : '';
+    inspectorEl.innerHTML = '';
+    const b = document.createElement('b');
+    b.textContent = def.name;
+    const line = document.createElement('div');
+    line.textContent = `${Math.ceil(gn.hp)}/${gn.maxHp} hp · ${gn.speed.toFixed(0)} px/s${slow}`;
+    const blurb = document.createElement('div');
+    blurb.className = 'iblurb';
+    blurb.textContent = def.blurb;
+    inspectorEl.append(b, line, blurb);
+    const x = Math.max(120, Math.min(window.innerWidth - 120, inspectedX));
+    const y = Math.max(90, inspectedY - 14);
+    inspectorEl.style.left = `${x}px`;
+    inspectorEl.style.top = `${y}px`;
+  }
+
+  return { handleEvent, update, showInspector, hideInspector };
 }

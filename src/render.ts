@@ -3,8 +3,9 @@
 import { FOUNTAIN, START_WATER, WORLD_H, WORLD_W } from './constants';
 import { GNOMES } from './gnomes';
 import { PATHS, pointAt } from './path';
+import { PLACEMENT_R, TOWERS, canPlace, towerStats } from './towers';
 import type { Game } from './state';
-import type { Fx, Gnome, Shot, Tower, Vec2 } from './types';
+import type { Fx, Gnome, Shot, Tower, TowerKind, Vec2 } from './types';
 
 export interface View {
   scale: number;
@@ -372,11 +373,171 @@ function drawShot(ctx: CanvasRenderingContext2D, s: Shot): void {
   }
 }
 
-function drawTower(_ctx: CanvasRenderingContext2D, _t: Tower, _time: number): void {
-  // Round 2.
+/** Tower art at the origin (ground = 0,0). Shared with the dock icons. */
+export function drawTowerArt(
+  ctx: CanvasRenderingContext2D,
+  kind: TowerKind,
+  level: number,
+  t: number,
+  aim: number,
+): void {
+  if (kind === 'frog') {
+    ctx.fillStyle = '#4d8a38';
+    ell(ctx, 0, 0, 16, 7);
+    ctx.fill();
+    ctx.fillStyle = '#37792f';
+    ell(ctx, 0, -1, 13, 5);
+    ctx.fill();
+    ctx.fillStyle = '#58a83c';
+    ell(ctx, 0, -8, 9, 7.5);
+    ctx.fill();
+    ctx.fillStyle = '#cfe6a8';
+    ell(ctx, 0, -5.5, 5.5, 4);
+    ctx.fill();
+    ctx.fillStyle = '#58a83c';
+    ell(ctx, -5, -14, 3.6, 3.6);
+    ctx.fill();
+    ell(ctx, 5, -14, 3.6, 3.6);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ell(ctx, -5, -14.6, 2.3, 2.3);
+    ctx.fill();
+    ell(ctx, 5, -14.6, 2.3, 2.3);
+    ctx.fill();
+    ctx.fillStyle = '#20242c';
+    const px = Math.cos(aim) * 0.9;
+    const py = Math.sin(aim) * 0.9;
+    ell(ctx, -5 + px, -14.6 + py, 1.1, 1.1);
+    ctx.fill();
+    ell(ctx, 5 + px, -14.6 + py, 1.1, 1.1);
+    ctx.fill();
+  } else if (kind === 'vine') {
+    ctx.fillStyle = '#6d4a2f';
+    ell(ctx, 0, 0, 14, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#37792f';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + (i - 2) * 0.55;
+      const sway = Math.sin(t * 2 + i * 1.7) * 0.18;
+      const ex = Math.cos(a + sway) * 14;
+      const ey = -10 + Math.sin(a + sway) * 5;
+      ctx.beginPath();
+      ctx.moveTo(0, -2);
+      ctx.quadraticCurveTo(Math.cos(a) * 7, -7, ex, ey);
+      ctx.stroke();
+      ctx.fillStyle = '#4d8a38';
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(a + sway + 0.6);
+      ell(ctx, 0, 0, 3.4, 1.8);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (kind === 'sprinkler') {
+    ctx.fillStyle = '#8a8f98';
+    ctx.fillRect(-2.5, -12, 5, 12);
+    ctx.fillStyle = '#6f747c';
+    ell(ctx, 0, 0, 7, 3);
+    ctx.fill();
+    const spin = t * 5;
+    ctx.strokeStyle = '#b8933a';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const a = spin + (i * TAU) / 3;
+      const ex = Math.cos(a) * 9;
+      const ey = -13 + Math.sin(a) * 3.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -13);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      ctx.fillStyle = '#e8c86a';
+      ell(ctx, ex, ey, 1.6, 1.6);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#d9b44a';
+    ell(ctx, 0, -13, 5, 4);
+    ctx.fill();
+  } else {
+    // statue
+    ctx.fillStyle = '#aab0b8';
+    ctx.fillRect(-9, -8, 18, 8);
+    ctx.fillStyle = '#c2c7cd';
+    ell(ctx, 0, -8, 9, 3);
+    ctx.fill();
+    ctx.fillStyle = '#cfd4da';
+    ctx.save();
+    ctx.translate(-8, -15);
+    ctx.rotate(-0.5);
+    ell(ctx, 0, 0, 3.6, 6);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(8, -15);
+    ctx.rotate(0.5);
+    ell(ctx, 0, 0, 3.6, 6);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#dcdfe3';
+    ell(ctx, 0, -14, 8, 5);
+    ctx.fill();
+    ctx.fillStyle = '#e6e9ec';
+    ell(ctx, 0, -21, 5, 5.5);
+    ctx.fill();
+    // faint glow in the eyes while the gaze is charged
+    const charge = Math.max(0, 1 - Math.abs(((t * 0.55) % 1) - 0.5) * 6);
+    if (charge > 0) {
+      ctx.fillStyle = `rgba(160,220,255,${0.5 * charge})`;
+      ell(ctx, -1.8, -21.5, 1, 1);
+      ctx.fill();
+      ell(ctx, 1.8, -21.5, 1, 1);
+      ctx.fill();
+    }
+  }
+  // Level pips.
+  ctx.fillStyle = '#d9b44a';
+  for (let i = 0; i < level; i++) {
+    ell(ctx, -8 + i * 8, 7, 2.2, 2.2);
+    ctx.fill();
+  }
+}
+
+function drawTower(ctx: CanvasRenderingContext2D, t: Tower, time: number): void {
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ell(ctx, t.x, t.y + 3, 15, 6);
+  ctx.fill();
+  if (t.kind === 'vine') {
+    // Aura ring: the slow zone, always visible.
+    const st = towerStats(t.kind, t.level);
+    ctx.strokeStyle = 'rgba(126,200,80,0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 5]);
+    ell(ctx, t.x, t.y, st.range, st.range);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.save();
+  ctx.translate(t.x, t.y);
+  drawTowerArt(ctx, t.kind, t.level, t.t, t.aim);
+  ctx.restore();
+  void time;
 }
 
 // ---- fx ----------------------------------------------------------------------
+
+function ring(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  ell(ctx, x, y, r, r);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 5]);
+  ell(ctx, x, y, r, r);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
 
 function drawFx(ctx: CanvasRenderingContext2D, f: Fx): void {
   const k = Math.max(0, f.life / f.maxLife);
@@ -429,6 +590,25 @@ function drawFx(ctx: CanvasRenderingContext2D, f: Fx): void {
       ell(ctx, f.x, f.y, rr, rr);
       ctx.fill();
       ctx.globalAlpha = 1;
+      break;
+    }
+    case 'beam': {
+      const k = Math.max(0, f.life / f.maxLife);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = `rgba(190,230,255,${0.35 * k})`;
+      ctx.lineWidth = f.size * 3.2 * k + 1;
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y);
+      ctx.lineTo(f.vx, f.vy);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(240,250,255,${0.9 * k})`;
+      ctx.lineWidth = f.size * k + 0.6;
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y);
+      ctx.lineTo(f.vx, f.vy);
+      ctx.stroke();
+      ctx.restore();
       break;
     }
     case 'spark': {
@@ -514,12 +694,33 @@ export function drawFrame(
   ctx.drawImage(garden, 0, 0);
   drawFountain(ctx, game, time);
 
+  // Selected tower's range ring.
+  if (game.selected !== null) {
+    const sel = game.towers.find((tw) => tw.id === game.selected);
+    if (sel !== undefined) ring(ctx, sel.x, sel.y, towerStats(sel.kind, sel.level).range);
+  }
+
   // Depth-sorted actors.
   const actors: { y: number; draw: () => void }[] = [];
   for (const g of game.gnomes) actors.push({ y: g.y, draw: () => drawGnome(ctx, g, time) });
   for (const t of game.towers) actors.push({ y: t.y, draw: () => drawTower(ctx, t, time) });
   actors.sort((a, b) => a.y - b.y);
   for (const a of actors) a.draw();
+
+  // Placement ghost.
+  if (game.armed !== null && game.ghost !== null) {
+    const gh = game.ghost;
+    const ok = canPlace(gh.x, gh.y, game.towers) && game.dew >= TOWERS[game.armed].cost;
+    ctx.fillStyle = ok ? 'rgba(126,200,80,0.30)' : 'rgba(224,86,74,0.30)';
+    ell(ctx, gh.x, gh.y, PLACEMENT_R, PLACEMENT_R * 0.62);
+    ctx.fill();
+    ring(ctx, gh.x, gh.y, towerStats(game.armed, 1).range);
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.translate(gh.x, gh.y);
+    drawTowerArt(ctx, game.armed, 1, time, -Math.PI / 2);
+    ctx.restore();
+  }
 
   for (const s of game.shots) drawShot(ctx, s);
   for (const f of game.fx) drawFx(ctx, f);
